@@ -6,6 +6,18 @@ let editingProductId = null;
 let currentOrderFilter = 'all';
 
 // =====================
+// ESCAPING — product/order/review text can come from customers or from
+// this seller's own past input. Never inject it as raw HTML: a
+// product named `<img src=x onerror="...">` would otherwise run in
+// the seller's own dashboard the moment this table renders.
+// =====================
+function escapeHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+// =====================
 // NAVIGATION
 // =====================
 function showView(name) {
@@ -93,8 +105,8 @@ function renderProductsTable(filter, statusFilter) {
     <tbody>
       ${finalItems.map(p => `
         <tr>
-          <td><div class="table-product-cell"><div class="table-thumb">${p.img ? `<img src="${p.img}" alt=""/>` : '\uD83D\uDCE6'}</div><span>${p.name}</span></div></td>
-          <td>${p.category || '\u2014'}</td>
+          <td><div class="table-product-cell"><div class="table-thumb">${p.img ? `<img src="${escapeHtml(p.img)}" alt=""/>` : '\uD83D\uDCE6'}</div><span>${escapeHtml(p.name)}</span></div></td>
+          <td>${escapeHtml(p.category || '\u2014')}</td>
           <td>$${p.usd}</td>
           <td>${p.stock}</td>
           <td><span class="badge badge-${p.status}">${statusLabel(p.status)}</span></td>
@@ -135,9 +147,9 @@ function buildOrdersTableHtml(items, compact) {
     <tbody>
       ${items.map(o => `
         <tr>
-          <td>${o.id}</td>
-          <td>${o.customer}</td>
-          <td>${o.product}</td>
+          <td>${escapeHtml(o.id)}</td>
+          <td>${escapeHtml(o.customer)}</td>
+          <td>${escapeHtml(o.product)}</td>
           <td>$${o.amount}</td>
           <td>${o.date}</td>
           <td>
@@ -217,15 +229,15 @@ function requestPayout() {
 function renderReviews() {
   document.getElementById('sellerReviewsList').innerHTML = sellerReviews.map(r => `
     <div class="review-item">
-      <div class="review-avatar">${r.name[0]}</div>
+      <div class="review-avatar">${escapeHtml(r.name[0])}</div>
       <div class="review-content">
         <div class="review-top">
-          <span class="review-name">${r.name}</span>
+          <span class="review-name">${escapeHtml(r.name)}</span>
           <span class="review-stars">${'\u2605'.repeat(r.stars)}${'\u2606'.repeat(5-r.stars)}</span>
-          <span class="review-date">${r.date}</span>
+          <span class="review-date">${escapeHtml(r.date)}</span>
         </div>
-        <div class="review-text">${r.text}</div>
-        <div class="review-product">on ${r.product}</div>
+        <div class="review-text">${escapeHtml(r.text)}</div>
+        <div class="review-product">on ${escapeHtml(r.product)}</div>
       </div>
     </div>
   `).join('');
@@ -245,7 +257,7 @@ function openProductModal(id) {
   if (id) {
     const p = sellerProducts.find(x => x.id === id);
     document.getElementById('productModalTitle').textContent = 'Edit Product';
-    document.getElementById('pName').value = p.name;
+    document.getElementById('pName').value = p.name; // .value assignment, not innerHTML — safe as-is
     document.getElementById('pPrice').value = p.usd;
     document.getElementById('pStock').value = p.stock;
     document.getElementById('pCategory').value = p.category || 'Clothing';

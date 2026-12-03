@@ -34,6 +34,19 @@ function showSection(name) {
 }
 
 // =====================
+// ESCAPING — product/hero/tile names and image URLs come from sellers
+// (and anyone who can hit /api/seller/register) as well as admin input.
+// Never trust them as raw HTML: a product named
+// `<img src=x onerror="...">` would otherwise execute in the admin's
+// own browser the moment this list renders.
+// =====================
+function escapeHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+// =====================
 // CARD BUILDERS
 // =====================
 function thumbHtml(item) {
@@ -51,8 +64,8 @@ function renderHeroCards() {
         <div class="edit-overlay"><span class="ov-icon">\uD83D\uDDBC\uFE0F</span>Change Image</div>
       </div>
       <div class="img-card-body">
-        <div class="img-card-name">${h.label}: ${h.subtitle}</div>
-        <div style="font-size:11px;color:#999;margin-top:3px">${h.text}</div>
+        <div class="img-card-name">${escapeHtml(h.label)}: ${escapeHtml(h.subtitle)}</div>
+        <div style="font-size:11px;color:#999;margin-top:3px">${escapeHtml(h.text)}</div>
       </div>
       <div class="img-card-actions">
         <button class="btn-card-edit" onclick="openModal('hero','${h.id}')">\u270F\uFE0F Edit</button>
@@ -69,7 +82,7 @@ function renderTileCards() {
         <div class="edit-overlay"><span class="ov-icon">\uD83D\uDDBC\uFE0F</span>Change Image</div>
       </div>
       <div class="img-card-body">
-        <div class="img-card-name">${t.name}</div>
+        <div class="img-card-name">${escapeHtml(t.name)}</div>
       </div>
       <div class="img-card-actions">
         <button class="btn-card-edit" onclick="openModal('tiles','${t.id}')">\u270F\uFE0F Edit</button>
@@ -89,7 +102,7 @@ function renderFlashCards(filter) {
         <div class="edit-overlay"><span class="ov-icon">\uD83D\uDDBC\uFE0F</span>Change Image</div>
       </div>
       <div class="img-card-body">
-        <div class="img-card-name">${p.name}</div>
+        <div class="img-card-name">${escapeHtml(p.name)}</div>
         <div class="img-card-price">$${p.usd} USD</div>
       </div>
       <div class="img-card-actions">
@@ -112,7 +125,7 @@ function renderDealCards(filter) {
         <div class="edit-overlay"><span class="ov-icon">\uD83D\uDDBC\uFE0F</span>Change Image</div>
       </div>
       <div class="img-card-body">
-        <div class="img-card-name">${d.name}</div>
+        <div class="img-card-name">${escapeHtml(d.name)}</div>
         <div class="img-card-price">$${d.usd} USD</div>
       </div>
       <div class="img-card-actions">
@@ -134,7 +147,7 @@ function renderCatalogCards(filter) {
         <div class="edit-overlay"><span class="ov-icon">\uD83D\uDDBC\uFE0F</span>Change Image</div>
       </div>
       <div class="img-card-body">
-        <div class="img-card-name">${c.name}</div>
+        <div class="img-card-name">${escapeHtml(c.name)}</div>
         <div class="img-card-price">$${c.usd} USD</div>
       </div>
       <div class="img-card-actions">
@@ -150,11 +163,11 @@ function filterCatalog(q) { renderCatalogCards(q); }
 // SEARCH / FILTER
 // =====================
 function filterDeals(q)  { renderDealCards(q); }
-function filterLibrary(q) {
-  const lib = loadLibrary();
-  const filtered = q ? lib.filter(u => u.toLowerCase().includes(q.toLowerCase())) : lib;
-  renderLibraryItems(filtered);
-}
+// NOTE: filterLibrary used to be defined twice — a broken sync version
+// here (loadLibrary() is async, so this filtered a Promise, not an
+// array) and a correct async version further down. The later
+// declaration silently won at runtime either way, so this dead/buggy
+// copy has been removed — see the real one near renderMiniLibrary().
 
 // =====================
 // ADD NEW ITEMS — now creates on the server first, then renders
@@ -253,6 +266,8 @@ function openModal(section, id) {
   const item = getItem(section, id);
   if (!item) return;
 
+  // .textContent, not innerHTML — safe from injection either way, but
+  // kept here so the field values below get the same treatment.
   document.getElementById('modalTitle').textContent =
     section === 'hero'  ? `Edit Hero: ${item.subtitle || item.label}` :
     section === 'tiles' ? `Edit Tile: ${item.name}` : `Edit: ${item.name}`;
@@ -300,18 +315,21 @@ function buildModalFields(section, item) {
   const wrap = document.getElementById('modalFields');
   let html = '';
 
+  // Escaped for the HTML-attribute context (value="...") — a name like
+  // `" onmouseover="alert(1)` would otherwise break out of the
+  // attribute and inject a live handler into the admin page.
   if (section === 'hero') {
     html = `
-      <div class="field-row"><label>Slide Heading</label><input id="f-subtitle" value="${item.subtitle || ''}"/></div>
-      <div class="field-row"><label>Slide Subtext</label><input id="f-text" value="${item.text || ''}"/></div>
+      <div class="field-row"><label>Slide Heading</label><input id="f-subtitle" value="${escapeHtml(item.subtitle || '')}"/></div>
+      <div class="field-row"><label>Slide Subtext</label><input id="f-text" value="${escapeHtml(item.text || '')}"/></div>
     `;
   } else if (section === 'tiles') {
-    html = `<div class="field-row"><label>Tile Name</label><input id="f-name" value="${item.name || ''}"/></div>`;
+    html = `<div class="field-row"><label>Tile Name</label><input id="f-name" value="${escapeHtml(item.name || '')}"/></div>`;
   } else if (section === 'flash' || section === 'deals' || section === 'catalog') {
     html = `
-      <div class="field-row"><label>Product Name</label><input id="f-name" value="${item.name || ''}"/></div>
+      <div class="field-row"><label>Product Name</label><input id="f-name" value="${escapeHtml(item.name || '')}"/></div>
       <div class="field-row"><label>Price (USD)</label><input id="f-usd" type="number" value="${item.usd || 0}"/></div>
-      ${section === 'deals' ? `<div class="field-row"><label>Discount Badge (e.g. -20%)</label><input id="f-discount" value="${item.discount || ''}"/></div>` : ''}
+      ${section === 'deals' ? `<div class="field-row"><label>Discount Badge (e.g. -20%)</label><input id="f-discount" value="${escapeHtml(item.discount || '')}"/></div>` : ''}
     `;
   }
   wrap.innerHTML = html;
@@ -591,9 +609,9 @@ function renderLibraryItems(items) {
     return;
   }
   grid.innerHTML = items.map(url => `
-    <div class="lib-item" onclick="useFromLibrary('${url}')">
-      <img src="${url}" alt="" onerror="this.parentElement.style.display='none'"/>
-      <div class="lib-item-url">${url.substring(0, 40)}...</div>
+    <div class="lib-item" onclick="useFromLibrary('${url.replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')">
+      <img src="${escapeHtml(url)}" alt="" onerror="this.parentElement.style.display='none'"/>
+      <div class="lib-item-url">${escapeHtml(url.substring(0, 40))}...</div>
     </div>
   `).join('');
 }

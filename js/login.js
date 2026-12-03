@@ -1,5 +1,9 @@
 // =====================
 // LOGIN & REGISTER LOGIC
+// Now backed by real server-side accounts (server/customer-auth.js +
+// server/data-store.js) instead of a plaintext localStorage list.
+// Passwords never touch localStorage — they're sent once, over the
+// request body, straight to the server, which hashes them with scrypt.
 // =====================
 
 // =====================
@@ -56,9 +60,9 @@ function checkPasswordStrength(value) {
 }
 
 // =====================
-// LOGIN HANDLER
+// LOGIN HANDLER — hits the real backend now
 // =====================
-function handleLogin(e) {
+async function handleLogin(e) {
   e.preventDefault();
   const email = document.getElementById('loginEmail').value.trim();
   const password = document.getElementById('loginPassword').value;
@@ -68,28 +72,31 @@ function handleLogin(e) {
     return;
   }
 
-  // simulate auth (no backend yet)
-  const users = getStoredUsers();
-  const user = users.find(u => u.email === email || u.phone === email);
+  try {
+    const res = await fetch('/api/customer/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json();
 
-  if (!user) {
-    showToast('\u274C No account found with that email/phone');
-    return;
-  }
-  if (user.password !== password) {
-    showToast('\u274C Incorrect password');
-    return;
-  }
+    if (!data.success) {
+      showToast('\u274C ' + (data.message || 'Login failed'));
+      return;
+    }
 
-  localStorage.setItem('megaads_session', JSON.stringify({ name: user.name, email: user.email }));
-  showToast('\u2705 Welcome back, ' + user.name + '!');
-  setTimeout(() => { window.location.href = 'index.html'; }, 1000);
+    showToast('\u2705 Welcome back, ' + data.customer.name + '!');
+    setTimeout(() => { window.location.href = 'index.html'; }, 1000);
+  } catch (err) {
+    console.error(err);
+    showToast('\u274C Could not reach the server. Please try again.');
+  }
 }
 
 // =====================
-// REGISTER HANDLER
+// REGISTER HANDLER — hits the real backend now
 // =====================
-function handleRegister(e) {
+async function handleRegister(e) {
   e.preventDefault();
 
   const name     = document.getElementById('regName').value.trim();
@@ -116,40 +123,46 @@ function handleRegister(e) {
     return;
   }
 
-  const users = getStoredUsers();
-  if (users.find(u => u.email === email)) {
-    showToast('\u274C An account with this email already exists');
-    return;
-  }
-
-  users.push({ name, phone, email, password });
-  localStorage.setItem('megaads_users', JSON.stringify(users));
-  localStorage.setItem('megaads_session', JSON.stringify({ name, email }));
-
-  showToast('\u2705 Account created! Welcome, ' + name + '!');
-  setTimeout(() => { window.location.href = 'index.html'; }, 1200);
-}
-
-function getStoredUsers() {
   try {
-    return JSON.parse(localStorage.getItem('megaads_users') || '[]');
-  } catch(e) { return []; }
+    const res = await fetch('/api/customer/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, phone, email, password }),
+    });
+    const data = await res.json();
+
+    if (!data.success) {
+      showToast('\u274C ' + (data.message || 'Registration failed'));
+      return;
+    }
+
+    showToast('\u2705 Account created! Welcome, ' + name + '!');
+    setTimeout(() => { window.location.href = 'index.html'; }, 1200);
+  } catch (err) {
+    console.error(err);
+    showToast('\u274C Could not reach the server. Please try again.');
+  }
 }
 
 // =====================
-// SOCIAL LOGIN (simulated)
+// SOCIAL LOGIN
+// The previous version faked a successful login for any provider you
+// clicked, which is worse than doing nothing (it hands out a session
+// with no real identity behind it). Real OAuth needs provider app
+// registration + server-side callback handling, which is a separate
+// task — for now this is an honest "not built yet" instead of a fake
+// success.
 // =====================
 function socialLogin(provider) {
-  showToast('\uD83D\uDD17 Connecting to ' + provider + '...');
-  setTimeout(() => {
-    localStorage.setItem('megaads_session', JSON.stringify({ name: 'Guest User', email: provider.toLowerCase() + '@social.com' }));
-    showToast('\u2705 Logged in with ' + provider);
-    setTimeout(() => { window.location.href = 'index.html'; }, 800);
-  }, 900);
+  showToast('\uD83D\uDD17 ' + provider + ' login isn\u2019t set up yet \u2014 use email for now.');
 }
 
 // =====================
 // FORGOT PASSWORD MODAL
+// UI-only for now — there's no backend route to actually send a reset
+// email yet. This still just walks through the visual steps; wire it up
+// to a real /api/customer/forgot-password + email-sending step
+// (e.g. via an email provider) before relying on it in production.
 // =====================
 function openForgotModal() {
   document.getElementById('forgotOverlay').classList.add('open');
@@ -175,12 +188,16 @@ function sendResetLink() {
 }
 
 // =====================
-// INIT — redirect if already logged in
+// INIT — check real server session, not localStorage
 // =====================
-document.addEventListener('DOMContentLoaded', () => {
-  const session = localStorage.getItem('megaads_session');
-  if (session) {
-    const user = JSON.parse(session);
-    showToast('You are already logged in as ' + user.name);
+document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const res = await fetch('/api/customer/session');
+    const data = await res.json();
+    if (data.isCustomer) {
+      showToast('You are already logged in as ' + data.name);
+    }
+  } catch (err) {
+    console.error('Could not check login session', err);
   }
 });

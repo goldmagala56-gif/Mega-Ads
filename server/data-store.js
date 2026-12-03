@@ -96,6 +96,40 @@ await pool.query(`
     created_at TIMESTAMPTZ DEFAULT now()
   );
 `);
+
+// NEW — one row per purchased product, so a single order (which can mix
+// items from several sellers) can be traced back to each seller's own
+// share of it, and each seller can update the fulfillment status of
+// just their own items. Created after `sellers` since it references it.
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS order_items (
+    id SERIAL PRIMARY KEY,
+    order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,
+    product_id TEXT,
+    seller_id TEXT REFERENCES sellers(id) ON DELETE SET NULL,
+    name TEXT,
+    unit_price_usd NUMERIC,
+    qty INTEGER,
+    line_total_usd NUMERIC,
+    status TEXT DEFAULT 'pending',
+    created_at TIMESTAMPTZ DEFAULT now()
+  );
+`);
+
+
+// NEW — real customer accounts (previously faked in localStorage on the
+// frontend). Same shape/pattern as `sellers` above.
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS customers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    phone TEXT,
+    created_at TIMESTAMPTZ DEFAULT now()
+  );
+`);
+
 await pool.query(`
   CREATE TABLE IF NOT EXISTS partnership_applications (
     id TEXT PRIMARY KEY,
@@ -114,6 +148,9 @@ await pool.query(`
 await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS seller_id TEXT REFERENCES sellers(id) ON DELETE CASCADE;`);
 await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS stock INTEGER DEFAULT 0;`);
 await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS category TEXT;`);
+// NEW — every order is now tied to the customer who placed it.
+await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL;`);
+await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending';`);
 
   const { rows: pc } = await pool.query('SELECT COUNT(*) FROM products');
   if (Number(pc[0].count) === 0) {
@@ -234,15 +271,104 @@ async function readOrders() {
   return rows.map(r => ({
     id: r.id, method: r.method, transaction_id: r.transaction_id, flw_status: r.flw_status,
     amount: r.amount !== null ? Number(r.amount) : undefined, currency: r.currency,
-    order: r.order_data, created_at: r.created_at,
+    order: r.order_data, customer_id: r.customer_id, status: r.status, created_at: r.created_at,
   }));
+}
+
+// =====================
+// PRICE VALIDATION — never trust a total the browser sends. Given the
+// items the customer says are in their cart (just {id, qty} pairs), look
+// up each product's REAL price and seller from the database and compute
+// the order total ourselves. This is what makes price-tampering (editing
+// the cart in devtools before checkout) impossible.
+// =====================
+const PROMO_CODES = { MEGA10: 0.10, WELCOME5: 0.05, SAVE20: 0.20 };
+
+async function computeOrderTotals(items, shippingUsd, promoCode) {
+  const safeItems = Array.isArray(items) ? items : [];
+  const counts = {}; // productId -> qty (also de-dupes/merges repeated ids)
+  for (const it of safeItems) {
+    if (!it || !it.id) continue;
+    const qty = Math.max(1, Math.min(50, parseInt(it.qty, 10) || 1)); // 50 = sane per-line cap
+    counts[it.id] = (counts[it.id] || 0) + qty;
+  }
+
+  const lineItems = [];
+  let subtotalUsd = 0;
+  for (const [productId, qty] of Object.entries(counts)) {
+    const { rows } = await pool.query('SELECT id, name, usd, seller_id FROM products WHERE id=$1', [productId]);
+    if (!rows.length) continue; // unknown/deleted product id — silently skipped, not trusted
+    const p = rows[0];
+    const unitPriceUsd = Number(p.usd);
+    const lineTotalUsd = unitPriceUsd * qty;
+    subtotalUsd += lineTotalUsd;
+    lineItems.push({ productId: p.id, name: p.name, sellerId: p.seller_id, unitPriceUsd, qty, lineTotalUsd });
+  }
+
+  const shipping = Math.max(0, Number(shippingUsd) || 0);
+  const discountRate = PROMO_CODES[String(promoCode || '').toUpperCase()] || 0;
+  const discountUsd = subtotalUsd * discountRate;
+  const totalUsd = Math.max(0, subtotalUsd + shipping - discountUsd);
+
+  return { subtotalUsd, shippingUsd: shipping, discountUsd, totalUsd, lineItems };
 }
 
 async function saveOrder(order) {
   await pool.query(
-    `INSERT INTO orders (id, method, transaction_id, flw_status, amount, currency, order_data) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [order.id, order.method, order.transaction_id || null, order.flw_status || null, order.amount ?? null, order.currency || null, JSON.stringify(order.order || {})]
+    `INSERT INTO orders (id, method, transaction_id, flw_status, amount, currency, order_data, customer_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [order.id, order.method, order.transaction_id || null, order.flw_status || null, order.amount ?? null, order.currency || null, JSON.stringify(order.order || {}), order.customer_id || null]
   );
+  if (Array.isArray(order.lineItems)) {
+    for (const li of order.lineItems) {
+      await pool.query(
+        `INSERT INTO order_items (order_id, product_id, seller_id, name, unit_price_usd, qty, line_total_usd) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [order.id, li.productId, li.sellerId || null, li.name, li.unitPriceUsd, li.qty, li.lineTotalUsd]
+      );
+    }
+  }
+}
+
+async function readCustomerOrders(customerId) {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE customer_id=$1 ORDER BY created_at DESC', [customerId]);
+  return rows.map(r => ({
+    id: r.id, method: r.method, amount: r.amount !== null ? Number(r.amount) : undefined,
+    currency: r.currency, status: r.status, order: r.order_data, created_at: r.created_at,
+  }));
+}
+
+// One row per (order, seller) — a seller sees only their own items from
+// any order, even if that order also contained other sellers' products.
+async function readSellerOrders(sellerId) {
+  const { rows } = await pool.query(
+    `SELECT oi.id AS item_id, oi.order_id, oi.name, oi.unit_price_usd, oi.qty, oi.line_total_usd, oi.status,
+            o.created_at, o.order_data
+     FROM order_items oi
+     JOIN orders o ON o.id = oi.order_id
+     WHERE oi.seller_id = $1
+     ORDER BY o.created_at DESC`,
+    [sellerId]
+  );
+  return rows.map(r => ({
+    itemId: r.item_id,
+    orderId: r.order_id,
+    name: r.name,
+    unitPriceUsd: Number(r.unit_price_usd),
+    qty: r.qty,
+    lineTotalUsd: Number(r.line_total_usd),
+    status: r.status,
+    customerName: (r.order_data && r.order_data.shipping && r.order_data.shipping.name) || 'Customer',
+    createdAt: r.created_at,
+  }));
+}
+
+async function updateSellerOrderItemStatus(sellerId, itemId, status) {
+  const allowed = ['pending', 'processing', 'shipped', 'delivered'];
+  if (!allowed.includes(status)) return null;
+  const { rows } = await pool.query(
+    'UPDATE order_items SET status=$1 WHERE id=$2 AND seller_id=$3 RETURNING id',
+    [status, itemId, sellerId]
+  );
+  return rows.length ? rows[0] : null;
 }
 
 async function getLibrary() {
@@ -349,6 +475,31 @@ async function deleteSellerProduct(sellerId, id) {
   return res.rowCount > 0;
 }
 
+// =====================
+// CUSTOMER ACCOUNTS (NEW)
+// Same hashing helpers as sellers — scrypt with a random per-password
+// salt, compared with a timing-safe check.
+// =====================
+async function createCustomer({ name, email, password, phone }) {
+  const id = 'cus-' + Date.now();
+  const passwordHash = hashPassword(password);
+  await pool.query(
+    `INSERT INTO customers (id, name, email, password_hash, phone) VALUES ($1,$2,$3,$4,$5)`,
+    [id, name, email.toLowerCase(), passwordHash, phone || '']
+  );
+  return { id, name, email: email.toLowerCase(), phone: phone || '' };
+}
+
+async function findCustomerByEmail(email) {
+  const { rows } = await pool.query('SELECT * FROM customers WHERE email=$1', [email.toLowerCase()]);
+  return rows[0] || null;
+}
+
+async function getCustomerById(id) {
+  const { rows } = await pool.query('SELECT id, name, email, phone FROM customers WHERE id=$1', [id]);
+  return rows[0] || null;
+}
+
 async function savePartnershipApplication(app) {
   const id = 'PA-' + Date.now();
   await pool.query(
@@ -386,6 +537,7 @@ module.exports = {
   hashPassword, verifyPassword,
   createSeller, findSellerByEmail, getSellerById, updateSeller,
   getSellerProducts, createSellerProduct, updateSellerProduct, deleteSellerProduct,
+  createCustomer, findCustomerByEmail, getCustomerById,
   savePartnershipApplication, readPartnershipApplications,
   saveContactMessage, readContactMessages,
 };

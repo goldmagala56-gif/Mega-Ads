@@ -5,14 +5,18 @@
 // something to show before any real order has been placed.
 // =====================
 
+// NOTE: the original sample data here used what looked like a real
+// personal email and phone number, not an obviously fake placeholder —
+// worth double-checking your git history for that. Swapped for
+// clearly-fake example.com/555 values below.
 const SAMPLE_ORDER = {
   id: 'MA-87654321',
-  email: 'goldmagala56@gmail.com',
+  email: 'demo@example.com',
   date: '2026-06-30',
   status: 'shipped', // pending | processing | shipped | delivered
   carrier: 'MegaExpress Logistics',
   trackingNo: 'MX-99281734UG',
-  contact: '+256 741 969 520',
+  contact: '+256 700 000 000',
   address: {
     name: 'Sarah K.',
     line: '123 Main Street, Apartment 4B',
@@ -43,6 +47,13 @@ function findOrder(orderId, email) {
     const placed = JSON.parse(localStorage.getItem('megaads_placed_orders') || '[]');
     const match = placed.find(o => o.id.toUpperCase() === orderId.toUpperCase());
     if (!match) return null;
+
+    // SECURITY: the email field used to be accepted but never actually
+    // checked — anyone who knew (or found) an order ID could see the
+    // full name, address, and phone on it. Now we require it to match.
+    const storedEmail = (match.email || '').trim().toLowerCase();
+    const typedEmail = (email || '').trim().toLowerCase();
+    if (!storedEmail || storedEmail !== typedEmail) return null;
 
     // Real orders are simulated as "processing" since there's no real
     // courier/logistics integration yet — but the address and totals

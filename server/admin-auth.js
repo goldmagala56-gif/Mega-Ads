@@ -7,17 +7,30 @@
 const bcrypt = require('bcryptjs');
 
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'changeme123';
 
-if (!process.env.ADMIN_PASSWORD) {
+// Prefer ADMIN_PASSWORD_HASH (generated once via `node hash-password.js
+// "your-password"`, per hash-password.js) so the real password never has
+// to sit in .env as plaintext at all. ADMIN_PASSWORD is still supported
+// as a fallback for anyone who hasn't switched over yet, but it's the
+// weaker option — anyone who can read .env sees the actual password,
+// not just a hash of it.
+let passwordHash;
+if (process.env.ADMIN_PASSWORD_HASH) {
+  passwordHash = process.env.ADMIN_PASSWORD_HASH;
+} else if (process.env.ADMIN_PASSWORD) {
   console.warn(
-    '\n\u26A0\uFE0F  ADMIN_PASSWORD is not set in server/.env \u2014 using the default "changeme123".\n' +
-    '   Set ADMIN_USERNAME and ADMIN_PASSWORD in server/.env before this goes anywhere public.\n'
+    '\n\u26A0\uFE0F  Using ADMIN_PASSWORD (plaintext) \u2014 consider switching to ADMIN_PASSWORD_HASH instead.\n' +
+    '   Run: node hash-password.js "your-password", then put the result in\n' +
+    '   server/.env as ADMIN_PASSWORD_HASH and remove ADMIN_PASSWORD entirely.\n'
   );
+  passwordHash = bcrypt.hashSync(process.env.ADMIN_PASSWORD, 10);
+} else {
+  console.warn(
+    '\n\u26A0\uFE0F  Neither ADMIN_PASSWORD_HASH nor ADMIN_PASSWORD is set \u2014 using the default "changeme123".\n' +
+    '   Set ADMIN_PASSWORD_HASH in server/.env before this goes anywhere public.\n'
+  );
+  passwordHash = bcrypt.hashSync('changeme123', 10);
 }
-
-// Hash once at startup rather than storing/comparing the plain password on every request.
-const passwordHash = bcrypt.hashSync(ADMIN_PASSWORD, 10);
 
 function verifyAdminCredentials(username, password) {
   if (username !== ADMIN_USERNAME) return false;

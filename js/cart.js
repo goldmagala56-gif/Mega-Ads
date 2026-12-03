@@ -243,7 +243,26 @@ async function loadFlutterwaveConfig() {
 // =====================
 // PLACE ORDER
 // =====================
-function placeOrder() {
+// Checkout now requires a real customer account (server enforces this on
+// /api/record-cod-order and /api/verify-payment) — check before we even
+// let someone fill in the form, so they're not surprised at the last step.
+async function ensureLoggedInForCheckout() {
+  try {
+    const res = await fetch('/api/customer/session');
+    const data = await res.json();
+    if (!data.isCustomer) {
+      showToast('Please log in to check out');
+      setTimeout(() => { window.location.href = 'login.html'; }, 900);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    showToast('\u274C Could not verify login \u2014 check your connection');
+    return false;
+  }
+}
+
+async function placeOrder() {
   if (!cart.length) {
     showToast('Your cart is empty');
     return;
@@ -256,6 +275,8 @@ function placeOrder() {
     return;
   }
 
+  if (!(await ensureLoggedInForCheckout())) return;
+
   if (selectedPaymentMethod === 'cod') {
     placeCodOrder(shipping);
   } else {
@@ -264,6 +285,10 @@ function placeOrder() {
 }
 
 // Cash on Delivery — no payment gateway involved, just record the order.
+// IMPORTANT: this used to treat ANY failure (network error, server error,
+// not-logged-in) as a successful order — clearing the cart and showing
+// "Order placed!" even though nothing was saved. That's fixed below: we
+// only ever call finishOrder() when the server actually confirms success.
 function placeCodOrder(shipping) {
   const subtotalUsd = getSubtotalUsd();
   const totalUsd = Math.max(0, subtotalUsd + selectedShippingCost - (subtotalUsd * promoDiscount));
@@ -279,16 +304,16 @@ function placeCodOrder(shipping) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ order: orderPayload, amount: totalUsd, currency: 'USD' }),
   })
-    .then(res => res.json())
-    .then(result => {
-      const orderId = (result.order && result.order.id) || ('MA-' + Date.now().toString().slice(-8));
-      finishOrder(orderId, totalUsd, shipping);
+    .then(res => res.json().then(data => ({ ok: res.ok, data })))
+    .then(({ ok, data }) => {
+      if (!ok || !data.success) {
+        showToast('\u274C ' + (data.message || 'Could not place order \u2014 please try again.'));
+        return;
+      }
+      finishOrder(data.order.id, totalUsd, shipping);
     })
     .catch(() => {
-      // even if the backend is unreachable, still let a COD order go through —
-      // no money has changed hands, so this is safe to fall back on locally
-      const orderId = 'MA-' + Date.now().toString().slice(-8);
-      finishOrder(orderId, totalUsd, shipping);
+      showToast('\u274C Could not reach the server \u2014 your order was NOT placed. Please check your connection and try again.');
     });
 }
 
@@ -390,14 +415,18 @@ function finishOrder(orderId, totalUsd, shipping) {
 }
 
 function saveOrderRecord(orderId, totalUsd, shipping) {
+  // NOTE: this local copy is only used by track.js as a same-device,
+  // same-browser convenience lookup. The real record of the order lives
+  // server-side now (tied to the logged-in customer's account via
+  // customer_id), so this isn't the source of truth — it'll just be
+  // empty on a different device/browser, which is expected.
   try {
     const orders = JSON.parse(localStorage.getItem('megaads_placed_orders') || '[]');
-    const session = JSON.parse(localStorage.getItem('megaads_session') || 'null');
     orders.push({
       id: orderId,
       items: cart.map(i => ({ name: i.name, icon: i.icon, usdPrice: i.usdPrice })),
       totalUsd,
-      email: (shipping && shipping.email) || (session ? session.email : ''),
+      email: (shipping && shipping.email) || '',
       address: shipping || null,
       date: new Date().toISOString().slice(0,10),
     });

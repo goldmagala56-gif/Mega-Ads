@@ -96,6 +96,19 @@ function closeSiteMenu() {
 }
 
 // =====================
+// ESCAPING — product/hero/tile names can come from sellers (anyone can
+// self-register via /api/seller/register). Never inject them as raw
+// HTML: a product named `<img src=x onerror="...">` would otherwise
+// run in every customer's browser the moment it renders on the
+// storefront.
+// =====================
+function escapeHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+// =====================
 // RENDER SIDEBAR CATEGORIES
 // =====================
 function renderSidebarCategories() {
@@ -119,9 +132,9 @@ function renderHeroSlides() {
   wrap.innerHTML = heroSlides.map((s, i) => `
     <div class="hero-slide ${i === 0 ? 'active' : ''}" style="background:${s.bg};">
       <div class="hero-slide-content">
-        <h2>${s.subtitle}</h2>
-        <p>${s.text}</p>
-        <a href="#" class="hero-cta">${s.cta || 'Shop Now'} &#8594;</a>
+        <h2>${escapeHtml(s.subtitle)}</h2>
+        <p>${escapeHtml(s.text)}</p>
+        <a href="#" class="hero-cta">${escapeHtml(s.cta || 'Shop Now')} &#8594;</a>
       </div>
       ${s.img
         ? `<div class="hero-slide-bg" style="background-image:url('${s.img}')"></div>`
@@ -142,7 +155,7 @@ function renderCategoryTiles() {
   wrap.innerHTML = categoryTiles.map(t => `
     <div class="cat-tile ${t.tileClass}" onclick="filterByCategory('${t.slug}')">
       <div class="tile-label">
-        <span>${t.name}</span>
+        <span>${escapeHtml(t.name)}</span>
         <span class="tile-btn">View &gt;</span>
       </div>
       ${t.img
@@ -160,8 +173,8 @@ function renderFlashProducts() {
   if (!el) return;
   const itemHtml = flashProducts.map(p => `
     <div class="flash-product" onclick="window.location.href='product.html?id=${p.id}'">
-      <div class="fp-img">${p.img ? `<img src="${p.img}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:6px"/>` : p.icon}</div>
-      <div class="fp-name">${p.name}</div>
+      <div class="fp-img">${p.img ? `<img src="${escapeHtml(p.img)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:6px"/>` : p.icon}</div>
+      <div class="fp-name">${escapeHtml(p.name)}</div>
       <div class="fp-price"><span data-usd="${p.usd}">${convertPrice(p.usd)}</span></div>
     </div>
   `).join('');
@@ -187,11 +200,11 @@ function renderDeals(items, gridId) {
   }
   grid.innerHTML = items.map(d => `
     <div class="deal-card" onclick="window.location.href='product.html?id=${d.id}'">
-      ${d.discount ? `<div class="deal-badge">${d.discount}</div>` : ''}
-      <div class="deal-img">${d.img ? `<img src="${d.img}" alt=""/>` : d.icon}</div>
+      ${d.discount ? `<div class="deal-badge">${escapeHtml(d.discount)}</div>` : ''}
+      <div class="deal-img">${d.img ? `<img src="${escapeHtml(d.img)}" alt=""/>` : d.icon}</div>
       <div class="deal-info">
         <div class="deal-price"><span data-usd="${d.usd}">${convertPrice(d.usd)}</span></div>
-        <div class="deal-name">${d.name}</div>
+        <div class="deal-name">${escapeHtml(d.name)}</div>
       </div>
       <button class="add-to-cart-btn" onclick="event.stopPropagation(); addToCart('${d.name.replace(/'/g,"\\'")}', ${d.usd}, '${d.icon}', '${d.img || ''}')">+ Add to Cart</button>
     </div>
