@@ -15,7 +15,14 @@ const store = require('./data-store');
 const { verifyAdminCredentials, requireAdminApi, requireAdminPage } = require('./admin-auth');
 
 const app = express();
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+      "script-src": ["'self'", "'unsafe-inline'"],
+    },
+  },
+}));
 app.use(express.json());
 
 const FLW_SECRET_KEY = process.env.FLW_SECRET_KEY || '';
