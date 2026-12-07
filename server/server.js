@@ -7,6 +7,7 @@ const multer = require('multer');
 const path = require('path');
 const axios = require('axios');
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const cloudinary = require('cloudinary').v2;
 const { verifySellerCredentials, requireSellerApi, requireSellerPage } = require('./seller-auth');
 const { verifyCustomerCredentials, requireCustomerApi } = require('./customer-auth');
@@ -99,14 +100,32 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 *
 // =====================
 // ADMIN AUTH
 // =====================
-app.post('/api/admin/login', authLimiter, (req, res) => {
+app.post('/api/admin/login', authLimiter, async (req, res) => {
   const { username, password } = req.body || {};
-  if (!verifyAdminCredentials(username, password)) {
+  if (!(await verifyAdminCredentials(username, password))) {
     return res.status(401).json({ success: false, message: 'Invalid username or password' });
   }
   req.session.isAdmin = true;
   req.session.username = username;
   res.json({ success: true });
+});
+
+app.post('/api/admin/change-password', requireAdminApi, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ success: false, message: 'Current and new password are required' });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ success: false, message: 'New password must be at least 6 characters' });
+    }
+    const ok = await verifyAdminCredentials(req.session.username, currentPassword);
+    if (!ok) return res.status(401).json({ success: false, message: 'Current password is incorrect' });
+
+    const newHash = bcrypt.hashSync(newPassword, 10);
+    await store.setAdminPasswordHash(newHash);
+    res.json({ success: true });
+  } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Database error' }); }
 });
 
 app.post('/api/admin/logout', (req, res) => {

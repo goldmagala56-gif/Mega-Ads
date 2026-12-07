@@ -145,6 +145,12 @@ await pool.query(`
     created_at TIMESTAMPTZ DEFAULT now()
   );
 `);
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS admin_settings (
+    id INTEGER PRIMARY KEY DEFAULT 1,
+    password_hash TEXT
+  );
+`);
 await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS seller_id TEXT REFERENCES sellers(id) ON DELETE CASCADE;`);
 await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS stock INTEGER DEFAULT 0;`);
 await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS category TEXT;`);
@@ -526,6 +532,18 @@ async function readContactMessages() {
   const { rows } = await pool.query('SELECT * FROM contact_messages ORDER BY created_at DESC');
   return rows;
 }
+async function getAdminPasswordHash() {
+  const { rows } = await pool.query('SELECT password_hash FROM admin_settings WHERE id = 1');
+  return rows[0]?.password_hash || null;
+}
+
+async function setAdminPasswordHash(hash) {
+  await pool.query(
+    `INSERT INTO admin_settings (id, password_hash) VALUES (1, $1)
+     ON CONFLICT (id) DO UPDATE SET password_hash = $1`,
+    [hash]
+  );
+}
 
 module.exports = {
   initStore,
@@ -540,4 +558,5 @@ module.exports = {
   createCustomer, findCustomerByEmail, getCustomerById,
   savePartnershipApplication, readPartnershipApplications,
   saveContactMessage, readContactMessages,
+  getAdminPasswordHash, setAdminPasswordHash,
 };
