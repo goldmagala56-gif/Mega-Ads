@@ -654,6 +654,34 @@ async function logoutAdmin() {
   try { await fetch('/api/admin/logout', { method: 'POST' }); } catch (e) {}
   window.location.href = 'login.html';
 }
+async function changeAdminPassword(e) {
+  e.preventDefault();
+  const currentPassword = document.getElementById('currentPassword').value;
+  const newPassword = document.getElementById('newPassword').value;
+  const msgEl = document.getElementById('pwMsg');
+  msgEl.textContent = '';
+
+  try {
+    const res = await fetch('/api/admin/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    if (res.status === 401) return handleAuthExpired();
+    const data = await res.json();
+    if (data.success) {
+      msgEl.style.color = 'green';
+      msgEl.textContent = '✅ Password updated successfully';
+      document.getElementById('changePasswordForm').reset();
+    } else {
+      msgEl.style.color = '#c0392b';
+      msgEl.textContent = '❌ ' + (data.message || 'Could not update password');
+    }
+  } catch (err) {
+    msgEl.style.color = '#c0392b';
+    msgEl.textContent = '❌ Could not reach server';
+  }
+}
 
 async function toggleGalleryLibraryPicker() {
   const picker = document.getElementById('galleryLibraryPicker');

@@ -47,6 +47,7 @@
         <a href="#" class="nav-item" onclick="showSection('bulk')">&#128230; Bulk Upload</a>
         <a href="#" class="nav-item" onclick="showSection('library')">&#128247; Image Library</a>
         <a href="#" class="nav-item" onclick="showSection('catalog')">&#128230; Catalog (Unlisted)</a>
+        <a href="#" class="nav-item" onclick="showSection('settings')">⚙️ Settings</a>
       </nav>
     </aside>
 
@@ -138,8 +139,28 @@
         </div>
         <div class="library-grid" id="libraryGrid"></div>
       </div>
-
-    </div>
+    <!-- SETTINGS -->
+<div class="section-panel" id="panel-settings">
+  <div class="panel-header">
+    <h2>⚙️ Settings</h2>
+    <p>Change your admin login password.</p>
+  </div>
+  <div class="cards-grid" style="max-width:420px;">
+    <form id="changePasswordForm" onsubmit="changeAdminPassword(event)">
+      <div class="field-row">
+        <label>Current Password</label>
+        <input type="password" id="currentPassword" required/>
+      </div>
+      <div class="field-row">
+        <label>New Password</label>
+        <input type="password" id="newPassword" required minlength="6"/>
+      </div>
+      <button type="submit" class="btn-add" style="margin-top:10px;">Update Password</button>
+    </form>
+    <div id="pwMsg" style="margin-top:10px; font-size:13px;"></div>
+   </div>
+  </div>
+ </div>
   </div>
 
   <!-- IMAGE EDITOR MODAL -->
