@@ -328,7 +328,7 @@ font-family: Cambria, Cochin, Georgia, Times, 'Times New Roman', serif; }
 .hero-prev, .hero-next {
   position: absolute; top: 50%; transform: translateY(-50%);
   background: rgba(255,255,255,0.22); border: none; color: #fff;
-  font-size: 26px; width: 58px; height: 39px; border-radius: 50%;
+  font-size: 26px; width: 36px; height: 36px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
   backdrop-filter: blur(4px); transition: background .2s;
 }
