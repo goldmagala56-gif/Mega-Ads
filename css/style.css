@@ -743,6 +743,19 @@ footer {
 
   /* footer */
   footer { display: none; }
+
+  /* nav */
+  nav {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  }
+  .nav-inner {
+    flex-wrap: nowrap;
+  }
+  nav a {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
 }
 
 /* ── 600px: large phone — full single column ── */
@@ -774,7 +787,14 @@ footer {
   .cart-btn { padding: 7px 13px; font-size: 12px; }
 
   /* nav */
-  nav a { padding: 9px 12px; font-size: 12px; }
+  nav {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  }
+  .nav-inner {
+    flex-wrap: nowrap;
+  }
+  nav a { padding: 9px 12px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
 
   /* main padding */
   .main { padding: 10px 12px; }
@@ -786,13 +806,17 @@ footer {
   .hero-slide-content {
   position: relative;
   z-index: 2;
-  max-width: 46%;
+  max-width: 60%;
+  padding-left: 6px;
 }
+
   .hero-slide-content h2 { font-size: 22px; }
   .hero-slide-content p  { font-size: 12px; margin-top: 6px; }
   .hero-cta { padding: 7px 16px; font-size: 12px; margin-top: 10px; }
   .hero-slide-visual { font-size: 56px; opacity: .2; }
   .hero-prev, .hero-next { width: 28px; height: 28px; font-size: 18px; }
+  .hero-prev { left: 4px; }
+  .hero-next { right: 4px; }
   .logo { min-width: 0; flex-shrink: 1; gap: 8px; }
   .logo-icon-img { width: 34px; height: 34px; }
   .logo > div {
